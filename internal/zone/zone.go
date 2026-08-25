@@ -62,17 +62,19 @@ func (m *Monitor) Enter(id string, distance float64) error {
 	return nil
 }
 
+// ApplyConstraint clamps the speed for the collaborative mode and commits
+// both mode and speed in a single atomic critical section on the controller.
+// Committing the pair together (rather than as separate SetMode + SetSpeed
+// calls) prevents a concurrent host-driven mode switch from interleaving
+// between the two writes and leaving the panel showing a mode/speed pair
+// assembled from two different writers.
 func (m *Monitor) ApplyConstraint(mode model.RobotMode, speed float64) {
-	_ = m.robot.SetMode(mode)
-	if mode == model.ModeCollaborative && speed <= 0.5 {
-		m.robot.SetSpeed(speed)
-		return
-	}
 	if mode == model.ModeCollaborative {
-		m.robot.SetSpeed(0.5)
-		return
+		if speed > 0.5 {
+			speed = 0.5
+		}
 	}
-	m.robot.SetSpeed(speed)
+	_ = m.robot.SetMotion(mode, speed)
 }
 
 func (m *Monitor) Evaluate() {

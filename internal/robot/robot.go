@@ -91,9 +91,9 @@ func (c *Controller) defaultSpeed(mode model.RobotMode) float64 {
 	}
 }
 
-func (c *Controller) SetMode(mode model.RobotMode) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+// validateTransitionLocked enforces the fence pre- and post-conditions for
+// a mode change. Callers must hold c.mu.
+func (c *Controller) validateTransitionLocked(mode model.RobotMode) error {
 	if !model.ValidRobotMode(mode) {
 		return model.ErrStateWriteback
 	}
@@ -103,13 +103,29 @@ func (c *Controller) SetMode(mode model.RobotMode) error {
 	if c.mode == model.ModeCollaborative && mode != model.ModeCollaborative && !c.fence.CollaborativeExitAllowed() {
 		return model.ErrFenceOpen
 	}
+	return nil
+}
+
+// SetMode switches the running mode and resets speed to the mode default.
+// The (mode, speed) pair is written atomically under c.mu so a concurrent
+// writer (e.g. the zone monitor) cannot tear the pair apart.
+func (c *Controller) SetMode(mode model.RobotMode) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.validateTransitionLocked(mode); err != nil {
+		return err
+	}
 	c.mode = mode
 	c.speed = c.defaultSpeed(mode)
 	_ = c.journal.WriteEvent(model.RecordEvent{Kind: "mode", Body: string(mode)})
 	return nil
 }
 
+// SetSpeed adjusts the speed without changing mode. Serialized under c.mu so
+// it cannot race with a concurrent mode switch.
 func (c *Controller) SetSpeed(speed float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.speed = speed
 }
 
@@ -123,7 +139,32 @@ func (c *Controller) SafeSpeed(speed float64) float64 {
 	return speed
 }
 
+// SetMotion atomically applies both mode and speed under a single acquisition
+// of c.mu. Unlike SetMode it does not reset speed to the mode default, so a
+// caller can pin a fine-grained speed limit while changing mode. Fence
+// pre- and post-conditions are identical to SetMode. Use this whenever mode
+// and speed must move together (e.g. zone-driven slow-down) so that a
+// concurrent SetMode from the host cannot interleave and leave the panel
+// showing a mode/speed pair that came from two different writers.
+func (c *Controller) SetMotion(mode model.RobotMode, speed float64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.validateTransitionLocked(mode); err != nil {
+		return err
+	}
+	c.mode = mode
+	c.speed = speed
+	_ = c.journal.WriteEvent(model.RecordEvent{Kind: "mode", Body: string(mode)})
+	return nil
+}
+
+// ApplyState writes both mode and speed in one atomic critical section. It is
+// the unmanaged counterpart of SetMotion (no fence checks); used by the zone
+// monitor's own evaluation loop. Serialized so it cannot race with SetMode,
+// SetMotion, or SetSpeed and produce a torn (mode, speed) pair.
 func (c *Controller) ApplyState(mode model.RobotMode, speed float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.mode = mode
 	c.speed = speed
 }
