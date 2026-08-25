@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CollaborativeRobotSafetyControl 安全控制台</title>
+<style>
+body { font-family: "Microsoft YaHei", sans-serif; margin: 24px; background: #f4f6f8; color: #222; }
+h1 { font-size: 20px; }
+.panel { background: #fff; border: 1px solid #d9dee3; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; }
+.panel h2 { font-size: 15px; margin: 0 0 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border: 1px solid #e2e6ea; padding: 6px 8px; text-align: left; }
+th { background: #eef1f4; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; color: #fff; }
+.green { background: #2f9e44; }
+.red { background: #d6336c; }
+.gray { background: #868e96; }
+button { padding: 6px 12px; margin-right: 8px; border: 1px solid #c6ccd2; background: #fff; border-radius: 4px; cursor: pointer; }
+select, input { padding: 5px 8px; margin-right: 8px; border: 1px solid #c6ccd2; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>CollaborativeRobotSafetyControl 安全控制台</h1>
+<div class="panel">
+  <h2>模式控制</h2>
+  <select id="mode">
+    <option value="manual">manual</option>
+    <option value="automatic">automatic</option>
+    <option value="collaborative">collaborative</option>
+    <option value="stopped">stopped</option>
+  </select>
+  <button id="btnMode">切换模式</button>
+  <button id="btnEnable">使能伺服</button>
+  <button id="btnEStop">急停</button>
+  <button id="btnReset">急停复位</button>
+</div>
+<div class="panel">
+  <h2>机械臂状态</h2>
+  <table id="robot"><tr><th>模式</th><th>速度</th><th>伺服</th><th>关节</th></tr></table>
+</div>
+<div class="panel">
+  <h2>安全区</h2>
+  <table id="zones"><tr><th>区域</th><th>状态</th><th>速度限制</th><th>最小距离</th></tr></table>
+</div>
+<div class="panel">
+  <h2>力矩遥测</h2>
+  <input id="torque" placeholder="力矩值" value="40">
+  <button id="btnTelemetry">上报遥测</button>
+</div>
+<div class="panel">
+  <h2>告警</h2>
+  <table id="alarm"><tr><th>级别</th><th>信息</th></tr></table>
+</div>
+<script>
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) { const data = await res.json(); alert(data.error || "请求失败"); }
+  refresh();
+}
+function badge(text) {
+  const red = ["stopped", "breached", "fatal", "open"];
+  const green = ["collaborative", "automatic", "locked", "closed", "monitored"];
+  return '<span class="badge ' + (red.includes(text) ? "red" : green.includes(text) ? "green" : "gray") + '">' + text + "</span>";
+}
+async function refresh() {
+  let robot = await (await fetch("/api/v1/robot")).json();
+  document.getElementById("robot").innerHTML = "<tr><th>模式</th><th>速度</th><th>伺服</th><th>关节</th></tr>" +
+    "<tr><td>" + badge(robot.status.mode) + "</td><td>" + robot.status.speed + "</td><td>" + robot.status.servo_enabled + "</td><td>" + robot.joints.join(",") + "</td></tr>";
+  let zones = await (await fetch("/api/v1/zones")).json();
+  let ztr = "<tr><th>区域</th><th>状态</th><th>速度限制</th><th>最小距离</th></tr>";
+  zones.zones.forEach(z => { ztr += "<tr><td>" + z.id + "</td><td>" + badge(z.state) + "</td><td>" + z.speed_limit + "</td><td>" + z.min_distance + "</td></tr>"; });
+  document.getElementById("zones").innerHTML = ztr;
+  let alarm = await (await fetch("/api/v1/alarm")).json();
+  let atr = "<tr><th>级别</th><th>信息</th></tr>";
+  alarm.entries.forEach(e => { atr += "<tr><td>" + badge(e.severity) + "</td><td>" + e.message + "</td></tr>"; });
+  document.getElementById("alarm").innerHTML = atr;
+}
+document.getElementById("btnMode").onclick = () => post("/api/v1/mode", { mode: document.getElementById("mode").value });
+document.getElementById("btnEnable").onclick = () => post("/api/v1/servos/enable", { joints: ["j1", "j2", "j3", "j4", "j5", "j6"] });
+document.getElementById("btnEStop").onclick = () => post("/api/v1/estop", {});
+document.getElementById("btnReset").onclick = () => post("/api/v1/estop/reset", {});
+document.getElementById("btnTelemetry").onclick = () => post("/api/v1/force/telemetry", { zone_id: "A", distance: 1.0, torque: parseFloat(document.getElementById("torque").value), ok: true });
+refresh();
+</script>
+</body>
+</html>
