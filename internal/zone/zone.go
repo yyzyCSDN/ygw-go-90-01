@@ -49,6 +49,10 @@ func (m *Monitor) Zone(id string) (model.Zone, bool) {
 func (m *Monitor) Enter(id string, distance float64) error {
 	m.mu.Lock()
 	zone := m.zones[id]
+	if zone == nil {
+		m.mu.Unlock()
+		return model.ErrUnknownZone
+	}
 	zone.State = model.ZoneActive
 	m.mu.Unlock()
 
