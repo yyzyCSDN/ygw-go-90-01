@@ -145,8 +145,16 @@ func (c *Controller) EnableServo(name string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	joint := c.ensureJoint(name)
-	_ = c.driver.Enable(name)
+	if err := c.driver.Enable(name); err != nil {
+		joint.Enabled = false
+		c.alarm.Isolate(name)
+		c.alarm.Raise(alarm.SeverityFatal, "servo enable failed: "+name)
+		c.servoEnabled = false
+		_ = c.journal.WriteEvent(model.RecordEvent{Kind: "servo", Body: "enable failed: " + name})
+		return model.ErrServoEnableFailed
+	}
 	joint.Enabled = true
+	c.alarm.UnIsolate(name)
 	return nil
 }
 
@@ -162,6 +170,7 @@ func (c *Controller) EnableServos(names []string) error {
 			continue
 		}
 		joint.Enabled = true
+		c.alarm.UnIsolate(name)
 	}
 	if len(failed) > 0 {
 		for _, name := range failed {

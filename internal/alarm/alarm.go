@@ -41,6 +41,13 @@ func (a *Manager) Isolate(name string) {
 	a.isolated[name] = true
 }
 
+// UnIsolate clears the isolation flag for a single joint so a successful retry
+// of its servo enable restores the joint to a clean, non-isolated state.
+func (a *Manager) UnIsolate(name string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.isolated, name)
+}
 
 func (a *Manager) Isolated(name string) bool {
 	a.mu.RLock()
