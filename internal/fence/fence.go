@@ -50,8 +50,12 @@ func (f *Interlock) AllClosed() bool {
 
 
 
+// CollaborativeExitAllowed reports whether the fence conditions are met so
+// that the arm may leave collaborative mode. While a door is open the arm is
+// locked into collaborative mode: the speed limit must stay in effect until
+// every door is confirmed closed again.
 func (f *Interlock) CollaborativeExitAllowed() bool {
-	return true
+	return f.AllClosed()
 }
 
 func (f *Interlock) ConfirmAllDoorsClosed() bool {

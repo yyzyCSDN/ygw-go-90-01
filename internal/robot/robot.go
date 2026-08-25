@@ -100,6 +100,13 @@ func (c *Controller) SetMode(mode model.RobotMode) error {
 	if mode == model.ModeCollaborative && !c.fence.AllClosed() {
 		return model.ErrFenceOpen
 	}
+	// Lock the arm into collaborative mode: leaving it (to automatic, manual,
+	// etc.) is only permitted once the fence conditions are satisfied again.
+	// Otherwise an open door during collaboration lets a switch back to
+	// automatic override the speed limit and restore full speed.
+	if c.mode == model.ModeCollaborative && mode != model.ModeCollaborative && !c.fence.CollaborativeExitAllowed() {
+		return model.ErrFenceOpen
+	}
 	c.mode = mode
 	c.speed = c.defaultSpeed(mode)
 	_ = c.journal.WriteEvent(model.RecordEvent{Kind: "mode", Body: string(mode)})
