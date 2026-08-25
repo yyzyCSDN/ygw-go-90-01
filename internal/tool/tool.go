@@ -48,10 +48,11 @@ func (c *Changer) Change(toolID string) error {
 }
 
 func (c *Changer) Release() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.state = model.ToolReleased
 	if c.current != "" {
 		c.current = ""
-		c.state = model.ToolReleased
 	}
 }
 
