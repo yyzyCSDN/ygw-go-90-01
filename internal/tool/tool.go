@@ -59,6 +59,16 @@ func (c *Changer) Lock(ctx context.Context) error {
 	c.mu.Unlock()
 	select {
 	case <-ctx.Done():
+		// Confirm never arrived in time: roll back to the retryable
+		// (engaged) state and drain any confirmation that lands late so a
+		// stale signal cannot satisfy a future lock attempt.
+		c.mu.Lock()
+		c.state = model.ToolEngaged
+		select {
+		case <-c.confirm:
+		default:
+		}
+		c.mu.Unlock()
 		return model.ErrToolLockTimeout
 	case <-c.confirm:
 		return nil
